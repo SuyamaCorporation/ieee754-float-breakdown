@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IEEE 754 浮動小数点分解ツール</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background: #080d1a; color: #e2e8f0; font-family: 'Courier New', monospace; }
+  .card { background: #0d1526; border: 1px solid #1e2d4a; border-radius: 10px; }
+  .input-field {
+    background: #080d1a; border: 1px solid #2d4a6b; border-radius: 6px;
+    color: #e2e8f0; padding: 8px 14px; outline: none; font-family: 'Courier New', monospace;
+    transition: border-color 0.2s; width: 100%; font-size: 1rem;
+  }
+  .input-field:focus { border-color: #60a5fa; }
+  .bit-cell {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 28px; border-radius: 3px; font-size: 0.8rem; font-weight: 700;
+    cursor: pointer; transition: all 0.12s; border: 1px solid transparent; user-select: none;
+  }
+  .bit-cell:hover { transform: scale(1.12); }
+  .bit-sign-0  { background: #1a0a0a; color: #6b7280; }
+  .bit-sign-1  { background: #7f1d1d; color: #fca5a5; }
+  .bit-exp-0   { background: #0a1a2a; color: #6b7280; }
+  .bit-exp-1   { background: #1e3a5f; color: #93c5fd; }
+  .bit-mant-0  { background: #0a1a0a; color: #6b7280; }
+  .bit-mant-1  { background: #14532d; color: #86efac; }
+  .legend-box { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: middle; }
+  .info-row { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #1e2d4a; font-size: 0.82rem; }
+  .info-row:last-child { border-bottom: none; }
+  .preset-btn {
+    padding: 5px 10px; border-radius: 5px; cursor: pointer; font-size: 0.75rem;
+    background: #1e2d4a; border: 1px solid #2d4a6b; color: #93c5fd;
+    font-family: 'Courier New', monospace; transition: all 0.15s;
+  }
+  .preset-btn:hover { background: #2d4a6b; color: #dbeafe; }
+  .tab-btn { padding: 6px 16px; border-radius: 6px; cursor: pointer; font-size: 0.85rem; transition: all 0.15s; }
+  .tab-btn.active { background: #1d4ed8; color: white; }
+  .tab-btn:not(.active) { color: #64748b; }
+  .tab-btn:not(.active):hover { background: #1e2d4a; color: #e2e8f0; }
+  .special-badge { padding: 3px 10px; border-radius: 12px; font-size: 0.78rem; font-weight: 700; }
+  .prec-bar { height: 6px; border-radius: 3px; background: #1e2d4a; position: relative; }
+  .prec-fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, #3b82f6, #8b5cf6); }
+</style>
+</head>
+<body class="min-h-screen p-4">
+<div class="max-w-4xl mx-auto">
+  <div class="text-center mb-5">
+    <h1 class="text-2xl font-bold text-blue-400 mb-1">IEEE 754 浮動小数点 分解ツール</h1>
+    <p class="text-slate-400 text-sm">単精度 (32bit) / 倍精度 (64bit) をビット単位で可視化・インタラクティブ操作</p>
+  </div>
+
+  <!-- Input -->
+  <div class="card p-4 mb-4">
+    <div class="flex flex-col sm:flex-row gap-3 items-end">
+      <div class="flex-1">
+        <label class="block text-xs text-slate-400 mb-1">10進数 / 16進数 (0x...) を入力</label>
+        <input type="text" id="numInput" class="input-field" value="3.14" oninput="analyzeInput()" placeholder="例: 3.14 / 0x40490FDB / -0 / Infinity / NaN">
+      </div>
+      <div>
+        <div class="flex gap-2 mb-1">
+          <button class="tab-btn active" onclick="setPrec('f32')" id="tab-f32">単精度 32bit</button>
+          <button class="tab-btn" onclick="setPrec('f64')" id="tab-f64">倍精度 64bit</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Presets -->
+    <div class="mt-3">
+      <span class="text-xs text-slate-500 mr-2">プリセット:</span>
+      <div class="flex flex-wrap gap-1 mt-1">
+        <button class="preset-btn" onclick="setVal('0.1')">0.1</button>
+        <button class="preset-btn" onclick="setVal('0.2')">0.2</button>
+        <button class="preset-btn" onclick="setVal('0.30000000000000004')">0.1+0.2</button>
+        <button class="preset-btn" onclick="setVal('1.0')">1.0</button>
+        <button class="preset-btn" onclick="setVal('9007199254740993')">MAX_SAFE+1</button>
+        <button class="preset-btn" onclick="setVal('Infinity')">+Infinity</button>
+        <button class="preset-btn" onclick="setVal('-Infinity')">-Infinity</button>
+        <button class="preset-btn" onclick="setVal('NaN')">NaN</button>
+        <button class="preset-btn" onclick="setVal('0')">+0</button>
+        <button class="preset-btn" onclick="setVal('-0')">-0</button>
+        <button class="preset-btn" onclick="setVal('1.1754943508222875e-38')">Min Normal (f32)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Result -->
+  <div id="result-f32" class="mb-4"></div>
+  <div id="result-f64" class="mb-4"></div>
+</div>
+
+<script>
+let precision = 'f32';
+let lastParsed = 3.14;
+
+function setPrec(p) {
+  precision = p;
+  document.getElementById('tab-f32').classList.toggle('active', p === 'f32');
+  document.getElementById('tab-f64').classList.toggle('active', p === 'f64');
+  analyzeInput();
+}
+
+function setVal(v) {
+  document.getElementById('numInput').value = v;
+  analyzeInput();
+}
+
+function analyzeInput() {
+  const raw = document.getElementById('numInput').value.trim();
+  let val;
+  if (raw.toLowerCase() === 'nan') val = NaN;
+  else if (raw.toLowerCase() === 'infinity' || raw === '+Infinity') val = Infinity;
+  else if (raw.toLowerCase() === '-infinity') val = -Infinity;
+  else if (raw === '-0') val = -0;
+  else if (raw.startsWith('0x') || raw.startsWith('0X')) val = parseFloat(parseInt(raw, 16));
+  else val = parseFloat(raw);
+
+  lastParsed = val;
+
+  if (precision === 'f32') {
+    document.getElementById('result-f32').innerHTML = renderF32(val);
+    document.getElementById('result-f64').innerHTML = '';
+  } else {
+    document.getElementById('result-f32').innerHTML = '';
+    document.getElementById('result-f64').innerHTML = renderF64(val);
+  }
+}
+
+function getF32Bits(val) {
+  const buf = new ArrayBuffer(4);
+  new Float32Array(buf)[0] = val;
+  return new Uint32Array(buf)[0];
+}
+
+function getF64Bits(val) {
+  const buf = new ArrayBuffer(8);
+  new Float64Array(buf)[0] = val;
+  const u32 = new Uint32Array(buf);
+  // u32[0] = low word, u32[1] = high word
+  return { hi: u32[1], lo: u32[0] };
+}
+
+function toBin(n, bits) {
+  return (n >>> 0).toString(2).padStart(bits, '0');
+}
+
+function renderBitRow(bits, types, clickFn, id) {
+  // types: array of 'sign'|'exp'|'mant' per bit index
+  let html = '<div class="flex flex-wrap gap-0.5">';
+  bits.split('').forEach((b, i) => {
+    const t = types[i];
+    const cls = b === '1' ? `bit-cell bit-${t}-1` : `bit-cell bit-${t}-0`;
+    html += `<span class="${cls}" onclick="${clickFn}(${i})" title="bit ${bits.length-1-i}">${b}</span>`;
+    // Spacing between groups
+    if (t === 'sign' && types[i+1] === 'exp') html += '<span class="inline-block w-1"></span>';
+    if (t === 'exp' && types[i+1] === 'mant') html += '<span class="inline-block w-1"></span>';
+  });
+  html += '</div>';
+  return html;
+}
+
+function classifyF32(sign, exp, mant) {
+  if (exp === 0xFF) {
+    if (mant === 0) return sign ? '-Infinity' : '+Infinity';
+    const isQuiet = (mant >>> 22) & 1;
+    return isQuiet ? 'QNaN' : 'SNaN';
+  }
+  if (exp === 0 && mant === 0) return sign ? '-0' : '+0';
+  if (exp === 0) return '非正規化数 (Denormal)';
+  return '正規化数 (Normal)';
+}
+
+function classifyF64(sign, exp, mantHi, mantLo) {
+  if (exp === 0x7FF) {
+    if (mantHi === 0 && mantLo === 0) return sign ? '-Infinity' : '+Infinity';
+    const isQuiet = (mantHi >>> 19) & 1;
+    return isQuiet ? 'QNaN' : 'SNaN';
+  }
+  if (exp === 0 && mantHi === 0 && mantLo === 0) return sign ? '-0' : '+0';
+  if (exp === 0) return '非正規化数 (Denormal)';
+  return '正規化数 (Normal)';
+}
+
+let f32Bits = 0;
+let f64Hi = 0, f64Lo = 0;
+
+function toggleF32Bit(i) {
+  const mask = (1 << (31 - i)) >>> 0;
+  f32Bits ^= mask;
+  const buf = new ArrayBuffer(4);
+  new Uint32Array(buf)[0] = f32Bits;
+  const v = new Float32Array(buf)[0];
+  document.getElementById('numInput').value = v;
+  lastParsed = v;
+  document.getElementById('result-f32').innerHTML = renderF32FromBits(f32Bits);
+}
+
+function toggleF64Bit(i) {
+  if (i < 32) {
+    const mask = (1 << (31 - i)) >>> 0;
+    f64Hi ^= mask;
+  } else {
+    const mask = (1 << (63 - i)) >>> 0;
+    f64Lo ^= mask;
+  }
+  const buf = new ArrayBuffer(8);
+  const u32 = new Uint32Array(buf);
+  u32[1] = f64Hi; u32[0] = f64Lo;
+  const v = new Float64Array(buf)[0];
+  document.getElementById('numInput').value = v;
+  lastParsed = v;
+  document.getElementById('result-f64').innerHTML = renderF64FromBits(f64Hi, f64Lo, v);
+}
+
+function renderF32(val) {
+  f32Bits = getF32Bits(val);
+  return renderF32FromBits(f32Bits);
+}
+
+function renderF32FromBits(bits) {
+  const bin = toBin(bits, 32);
+  const sign = (bits >>> 31) & 1;
+  const exp = (bits >>> 23) & 0xFF;
+  const mant = bits & 0x7FFFFF;
+
+  const actualExp = exp === 0 ? 1 - 127 : exp - 127;
+  const biasedExp = exp;
+  const classification = classifyF32(sign, exp, mant);
+
+  // Nearest representable values
+  const buf = new ArrayBuffer(4);
+  new Uint32Array(buf)[0] = bits;
+  const thisVal = new Float32Array(buf)[0];
+
+  let below = null, above = null;
+  if (!isNaN(thisVal) && isFinite(thisVal)) {
+    new Uint32Array(buf)[0] = bits > 0 ? bits - 1 : bits + 1;
+    below = new Float32Array(buf)[0];
+    new Uint32Array(buf)[0] = bits + 1;
+    above = new Float32Array(buf)[0];
+  }
+
+  // Build types array
+  const types = [];
+  types.push('sign');
+  for (let i = 0; i < 8; i++) types.push('exp');
+  for (let i = 0; i < 23; i++) types.push('mant');
+
+  let html = `<div class="card p-4">
+    <div class="flex items-center gap-3 mb-3">
+      <h2 class="text-base font-bold text-blue-400">単精度 (32bit)</h2>
+      <span class="special-badge" style="${getClassBadgeStyle(classification)}">${classification}</span>
+    </div>
+    <div class="flex gap-3 text-xs mb-2">
+      <span><span class="legend-box" style="background:#7f1d1d"></span> 符号</span>
+      <span><span class="legend-box" style="background:#1e3a5f"></span> 指数部 (8bit)</span>
+      <span><span class="legend-box" style="background:#14532d"></span> 仮数部 (23bit)</span>
+    </div>
+    <div class="overflow-x-auto mb-4">
+      ${renderBitRow(bin, types, 'toggleF32Bit', 'f32')}
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div>
+        <div class="info-row"><span class="text-slate-400">符号ビット</span><span class="text-red-400 font-bold">${sign} (${sign ? '負' : '正'})</span></div>
+        <div class="info-row"><span class="text-slate-400">指数部 (バイアス付き)</span><span class="text-blue-400 font-bold">${biasedExp} (0x${biasedExp.toString(16).toUpperCase().padStart(2,'0')})</span></div>
+        <div class="info-row"><span class="text-slate-400">実際の指数 (bias=127)</span><span class="text-sky-300 font-bold">${exp === 0 ? '1-127=-126 (denorm)' : biasedExp + '-127=' + actualExp}</span></div>
+        <div class="info-row"><span class="text-slate-400">仮数部 (整数値)</span><span class="text-green-400 font-bold">0x${mant.toString(16).toUpperCase().padStart(6,'0')}</span></div>
+        <div class="info-row"><span class="text-slate-400">暗黙ビット</span><span class="text-slate-300">${exp === 0 ? '0 (denorm)' : '1 (normal)'}</span></div>
+      </div>
+      <div>
+        <div class="info-row"><span class="text-slate-400">16進表現</span><span class="text-yellow-400 font-bold">0x${bits.toString(16).toUpperCase().padStart(8,'0')}</span></div>
+        <div class="info-row"><span class="text-slate-400">10進値</span><span class="text-white font-bold">${thisVal}</span></div>
+        ${below !== null ? `<div class="info-row"><span class="text-slate-400">直下の表現可能値</span><span class="text-slate-300 text-xs">${below}</span></div>` : ''}
+        ${above !== null ? `<div class="info-row"><span class="text-slate-400">直上の表現可能値</span><span class="text-slate-300 text-xs">${above}</span></div>` : ''}
+        ${below !== null && above !== null ? `
+        <div class="mt-2">
+          <div class="text-xs text-slate-400 mb-1">精度範囲内位置</div>
+          <div class="prec-bar"><div class="prec-fill" style="width:50%"></div></div>
+        </div>` : ''}
+      </div>
+    </div>
+    <div class="mt-3 bg-black/30 rounded p-3 text-xs text-slate-400">
+      <span class="text-slate-300">式: </span>
+      ${exp === 0
+        ? `(-1)^${sign} × 0.${toBin(mant,23)} × 2^(-126) = ${thisVal}`
+        : `(-1)^${sign} × 1.${toBin(mant,23)} × 2^${actualExp} ≈ ${thisVal}`
+      }
+    </div>
+  </div>`;
+  return html;
+}
+
+function renderF64(val) {
+  const {hi, lo} = getF64Bits(val);
+  f64Hi = hi; f64Lo = lo;
+  return renderF64FromBits(hi, lo, val);
+}
+
+function renderF64FromBits(hi, lo, val) {
+  const binHi = toBin(hi, 32);
+  const binLo = toBin(lo, 32);
+  const bin = binHi + binLo;
+
+  const sign = (hi >>> 31) & 1;
+  const exp = ((hi >>> 20) & 0x7FF);
+  const mantHi = hi & 0xFFFFF;
+  const mantLo = lo >>> 0;
+
+  const biasedExp = exp;
+  const actualExp = exp === 0 ? 1 - 1023 : exp - 1023;
+  const classification = classifyF64(sign, exp, mantHi, mantLo);
+
+  const buf = new ArrayBuffer(8);
+  const u32 = new Uint32Array(buf);
+  u32[1] = hi; u32[0] = lo;
+  const thisVal = new Float64Array(buf)[0];
+
+  // Types array: 1 sign, 11 exp, 52 mant (but we show hi+lo = 32+32 bits)
+  const types = [];
+  types.push('sign');
+  for (let i = 0; i < 11; i++) types.push('exp');
+  for (let i = 0; i < 52; i++) types.push('mant');
+
+  let html = `<div class="card p-4">
+    <div class="flex items-center gap-3 mb-3">
+      <h2 class="text-base font-bold text-purple-400">倍精度 (64bit)</h2>
+      <span class="special-badge" style="${getClassBadgeStyle(classification)}">${classification}</span>
+    </div>
+    <div class="flex gap-3 text-xs mb-2">
+      <span><span class="legend-box" style="background:#7f1d1d"></span> 符号</span>
+      <span><span class="legend-box" style="background:#1e3a5f"></span> 指数部 (11bit)</span>
+      <span><span class="legend-box" style="background:#14532d"></span> 仮数部 (52bit)</span>
+    </div>
+    <div class="text-xs text-slate-500 mb-1">上位32bit (クリックでトグル):</div>
+    <div class="overflow-x-auto mb-2">
+      ${renderBitRowSegment(binHi, types.slice(0, 32), 'toggleF64Bit', 0)}
+    </div>
+    <div class="text-xs text-slate-500 mb-1">下位32bit:</div>
+    <div class="overflow-x-auto mb-4">
+      ${renderBitRowSegment(binLo, types.slice(32, 64), 'toggleF64Bit', 32)}
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div>
+        <div class="info-row"><span class="text-slate-400">符号ビット</span><span class="text-red-400 font-bold">${sign} (${sign ? '負' : '正'})</span></div>
+        <div class="info-row"><span class="text-slate-400">指数部 (バイアス付き)</span><span class="text-blue-400 font-bold">${biasedExp} (0x${biasedExp.toString(16).toUpperCase().padStart(3,'0')})</span></div>
+        <div class="info-row"><span class="text-slate-400">実際の指数 (bias=1023)</span><span class="text-sky-300 font-bold">${exp === 0 ? '1-1023=-1022 (denorm)' : biasedExp + '-1023=' + actualExp}</span></div>
+        <div class="info-row"><span class="text-slate-400">16進表現 (Hi)</span><span class="text-yellow-400">0x${hi.toString(16).toUpperCase().padStart(8,'0')}</span></div>
+        <div class="info-row"><span class="text-slate-400">16進表現 (Lo)</span><span class="text-yellow-400">0x${lo.toString(16).toUpperCase().padStart(8,'0')}</span></div>
+      </div>
+      <div>
+        <div class="info-row"><span class="text-slate-400">10進値</span><span class="text-white font-bold text-xs">${thisVal}</span></div>
+        <div class="info-row"><span class="text-slate-400">精度 (有効桁数)</span><span class="text-slate-300">約15〜17桁</span></div>
+        <div class="info-row"><span class="text-slate-400">暗黙ビット</span><span class="text-slate-300">${exp === 0 ? '0 (denorm)' : '1 (normal)'}</span></div>
+      </div>
+    </div>
+  </div>`;
+  return html;
+}
+
+function renderBitRowSegment(binStr, types, clickFn, offset) {
+  let html = '<div class="flex flex-wrap gap-0.5">';
+  binStr.split('').forEach((b, i) => {
+    const t = types[i] || 'mant';
+    const cls = b === '1' ? `bit-cell bit-${t}-1` : `bit-cell bit-${t}-0`;
+    html += `<span class="${cls}" onclick="${clickFn}(${offset + i})" title="click to toggle">${b}</span>`;
+  });
+  html += '</div>';
+  return html;
+}
+
+function getClassBadgeStyle(cls) {
+  const map = {
+    '+Infinity': 'background:#1d4ed8;color:#bfdbfe',
+    '-Infinity': 'background:#7f1d1d;color:#fca5a5',
+    'QNaN': 'background:#78350f;color:#fde68a',
+    'SNaN': 'background:#7c2d12;color:#fed7aa',
+    '+0': 'background:#064e3b;color:#6ee7b7',
+    '-0': 'background:#1f2937;color:#9ca3af',
+    '非正規化数 (Denormal)': 'background:#4c1d95;color:#ddd6fe',
+    '正規化数 (Normal)': 'background:#14532d;color:#86efac',
+  };
+  return map[cls] || 'background:#1e2d4a;color:#93c5fd';
+}
+
+// Init
+analyzeInput();
+</script>
+</body>
+</html>
